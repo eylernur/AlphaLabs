@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import Enum
 
 from sqlalchemy import DateTime, Float, ForeignKey, JSON, String, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -36,3 +36,15 @@ class Hypothesis(Base):
     # Parser quality assessment
     hypothesis_quality: Mapped[float | None] = mapped_column(Float, nullable=True)
     quality_issues: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+    # Relationships — always loaded explicitly via selectinload
+    qc_result: Mapped["QCResult"] = relationship(  # noqa: F821
+        "QCResult", lazy="raise", uselist=False, foreign_keys="[QCResult.hypothesis_id]"
+    )
+    experiment_plan: Mapped["ExperimentPlan"] = relationship(  # noqa: F821
+        "ExperimentPlan", lazy="raise", uselist=False,
+        foreign_keys="[ExperimentPlan.hypothesis_id]"
+    )
+    score: Mapped["Score"] = relationship(  # noqa: F821
+        "Score", lazy="raise", uselist=False, foreign_keys="[Score.hypothesis_id]"
+    )

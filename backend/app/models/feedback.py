@@ -11,9 +11,8 @@ class Feedback(Base):
     __tablename__ = "feedbacks"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    hypothesis_id: Mapped[str] = mapped_column(String, ForeignKey("hypotheses.id"), index=True)
-    experiment_plan_id: Mapped[str | None] = mapped_column(
-        String, ForeignKey("experiment_plans.id"), nullable=True, index=True
+    plan_id: Mapped[str] = mapped_column(
+        String, ForeignKey("experiment_plans.id"), index=True
     )
     section: Mapped[str] = mapped_column(String)
     original_content: Mapped[str | None] = mapped_column(String, nullable=True)

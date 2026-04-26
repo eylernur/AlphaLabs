@@ -3,6 +3,10 @@ from datetime import datetime
 from pydantic import BaseModel
 
 
+class HypothesisBatchCreate(BaseModel):
+    hypotheses: list[str]
+
+
 class HypothesisCreate(BaseModel):
     raw_text: str
 

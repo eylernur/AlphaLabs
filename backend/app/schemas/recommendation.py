@@ -7,10 +7,8 @@ class RecommendationRequest(BaseModel):
     budget_limit: float | None = None
 
 
-class RecommendationResult(BaseModel):
-    hypothesis_id: str
-    rank: int
-    overall_score: float
-    reasoning: str
-    raw_text: str
-    experiment_type: str | None = None
+class RecommendationOut(BaseModel):
+    selected_ids: list[str]
+    rationale: str
+    total_estimated_cost: str
+    portfolio_balance: str

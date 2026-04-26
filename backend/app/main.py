@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import init_db
+from app.routers import feedback, hypotheses, pipeline, recommendations
 
 
 @asynccontextmanager
@@ -27,6 +28,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(hypotheses.router)
+app.include_router(pipeline.router)
+app.include_router(feedback.router)
+app.include_router(recommendations.router)
 
 
 @app.get("/health")

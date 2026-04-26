@@ -4,8 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class FeedbackCreate(BaseModel):
-    hypothesis_id: str
-    experiment_plan_id: str | None = None
+    plan_id: str
     section: str
     original_content: str | None = None
     rating: int = Field(ge=1, le=5)
@@ -15,10 +14,9 @@ class FeedbackCreate(BaseModel):
     annotations: dict | None = None
 
 
-class FeedbackRead(BaseModel):
+class FeedbackOut(BaseModel):
     id: str
-    hypothesis_id: str
-    experiment_plan_id: str | None = None
+    plan_id: str
     section: str
     original_content: str | None = None
     rating: int
@@ -29,3 +27,7 @@ class FeedbackRead(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# Keep FeedbackRead as an alias for backward compatibility
+FeedbackRead = FeedbackOut
