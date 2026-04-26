@@ -12,8 +12,9 @@ class HypothesisRead(BaseModel):
     session_id: str
     raw_text: str
     experiment_type: str | None = None
-    parsed_data: dict | None = None
+    parsed_structure: dict | None = None
     status: str
+    error_message: str | None = None
     hypothesis_quality: float | None = None
     quality_issues: list | None = None
     created_at: datetime
@@ -25,4 +26,4 @@ class HypothesisParsed(BaseModel):
     hypothesis_quality: float | None = None
     quality_issues: list | None = None
     experiment_type: str | None = None
-    parsed_data: dict | None = None
+    parsed_structure: dict | None = None

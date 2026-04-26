@@ -6,13 +6,16 @@ from pydantic import BaseModel
 class ScoreRead(BaseModel):
     id: str
     hypothesis_id: str
-    session_id: str
-    overall_score: float
-    feasibility: float
-    novelty: float
-    impact: float
-    reasoning: str
-    score_details: dict | None = None
+    novelty_score: float
+    novelty_rationale: str
+    evidence_score: float
+    evidence_rationale: str
+    cost_score: float
+    cost_rationale: str
+    risk_score: float
+    risk_rationale: str
+    overall_rank: int
+    recommendation_summary: str
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, JSON, String, func
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -14,11 +14,14 @@ class Score(Base):
     hypothesis_id: Mapped[str] = mapped_column(
         String, ForeignKey("hypotheses.id"), unique=True, index=True
     )
-    session_id: Mapped[str] = mapped_column(String, ForeignKey("pipeline_sessions.id"), index=True)
-    overall_score: Mapped[float] = mapped_column(Float)
-    feasibility: Mapped[float] = mapped_column(Float)
-    novelty: Mapped[float] = mapped_column(Float)
-    impact: Mapped[float] = mapped_column(Float)
-    reasoning: Mapped[str] = mapped_column(String)
-    score_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    novelty_score: Mapped[float] = mapped_column(Float)
+    novelty_rationale: Mapped[str] = mapped_column(String)
+    evidence_score: Mapped[float] = mapped_column(Float)
+    evidence_rationale: Mapped[str] = mapped_column(String)
+    cost_score: Mapped[float] = mapped_column(Float)
+    cost_rationale: Mapped[str] = mapped_column(String)
+    risk_score: Mapped[float] = mapped_column(Float)
+    risk_rationale: Mapped[str] = mapped_column(String)
+    overall_rank: Mapped[int] = mapped_column(Integer)
+    recommendation_summary: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

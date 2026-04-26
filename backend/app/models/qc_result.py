@@ -1,10 +1,17 @@
 import uuid
 from datetime import datetime
+from enum import Enum
 
 from sqlalchemy import DateTime, Float, ForeignKey, JSON, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+
+
+class NoveltySignal(str, Enum):
+    not_found = "not_found"
+    similar_exists = "similar_exists"
+    exact_match = "exact_match"
 
 
 class QCResult(Base):
@@ -17,6 +24,5 @@ class QCResult(Base):
     novelty_signal: Mapped[str] = mapped_column(String)
     references: Mapped[list] = mapped_column(JSON, default=list)
     evidence_score: Mapped[float] = mapped_column(Float)
-    cited_gaps: Mapped[list] = mapped_column(JSON, default=list)
-    raw_response: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    cited_gaps: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
