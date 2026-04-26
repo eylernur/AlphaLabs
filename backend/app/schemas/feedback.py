@@ -7,6 +7,7 @@ class FeedbackCreate(BaseModel):
     hypothesis_id: str
     experiment_plan_id: str | None = None
     section: str
+    original_content: str | None = None
     rating: int = Field(ge=1, le=5)
     comment: str | None = None
     correction: str | None = None
@@ -19,6 +20,7 @@ class FeedbackRead(BaseModel):
     hypothesis_id: str
     experiment_plan_id: str | None = None
     section: str
+    original_content: str | None = None
     rating: int
     comment: str | None = None
     correction: str | None = None

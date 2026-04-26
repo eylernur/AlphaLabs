@@ -16,6 +16,7 @@ class Feedback(Base):
         String, ForeignKey("experiment_plans.id"), nullable=True, index=True
     )
     section: Mapped[str] = mapped_column(String)
+    original_content: Mapped[str | None] = mapped_column(String, nullable=True)
     rating: Mapped[int] = mapped_column(Integer)
     comment: Mapped[str | None] = mapped_column(String, nullable=True)
     correction: Mapped[str | None] = mapped_column(String, nullable=True)

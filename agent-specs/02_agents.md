@@ -1,4 +1,11 @@
-# 02 — Agent Layer
+# 02 — Agent Layer (v3)
+
+## Changes from v2
+- QC prompt now names ALL challenge-listed protocol repositories: protocols.io, Bio-protocol, Nature Protocols, JOVE, OpenWetWare
+- Planner prompt now references ALL challenge-listed suppliers: Thermo Fisher, Sigma-Aldrich, Promega, Qiagen, IDT, ATCC, Addgene
+- Planner applies MIQE Guidelines when the experiment involves qPCR
+- Tavily search helpers include site-targeted queries for these sources
+- All code is fully self-contained — no references to previous versions
 
 ## Model Assignments
 
@@ -114,9 +121,55 @@ async def search_and_summarize(queries: list[str], max_per_query: int = 3) -> st
 
 ---
 
-## Hypothesis Parser — unchanged from v2
+## Hypothesis Parser
 
-Same prompt (quality validation) and agent code. See v2 spec.
+### `app/prompts/hypothesis_parser.py`
+
+```python
+SYSTEM = """You are a scientific hypothesis parser and validator.
+
+Job 1 — Extract structure:
+{
+  "intervention": "The specific thing being changed or applied",
+  "outcome": "The measurable result",
+  "mechanism": "The proposed reason intervention causes outcome",
+  "control": "The comparison condition",
+  "measurable_threshold": "Quantitative success criterion (e.g. >30%, <0.5 mg/L)",
+  "experiment_type": "One of: biosensor, cell_biology, gut_health, climate, pharmacology, genomics, other",
+  "domain": "Scientific field"
+}
+
+Job 2 — Validate quality (0.0–1.0):
+- 1.0: All components present and specific
+- 0.7–0.9: Minor gaps (mechanism implied but not stated)
+- 0.4–0.6: Major gaps (no threshold, vague outcome)
+- 0.0–0.3: Not a hypothesis — a goal or question without testable structure
+
+Return ONLY valid JSON with all structure fields plus:
+  "hypothesis_quality": 0.0,
+  "quality_issues": ["issue 1"]
+
+Use null for any field that cannot be determined. Empty list for quality_issues if quality >= 0.8."""
+
+USER_TEMPLATE = "Parse and validate this scientific hypothesis:\n\n{hypothesis}"
+```
+
+### `app/agents/hypothesis_parser.py`
+
+```python
+from app.agents.base import AsyncBaseAgent
+from app.prompts.hypothesis_parser import SYSTEM, USER_TEMPLATE
+
+class HypothesisParserAgent(AsyncBaseAgent):
+    max_tokens = 512
+
+    async def run(self, hypothesis_text: str) -> dict:
+        raw = await self.call(system=SYSTEM, user=USER_TEMPLATE.format(hypothesis=hypothesis_text))
+        result = self.parse_json(raw)
+        result.setdefault("hypothesis_quality", 0.5)
+        result.setdefault("quality_issues", [])
+        return result
+```
 
 ---
 
@@ -395,9 +448,45 @@ class ExperimentPlannerAgent(AsyncBaseAgent):
 
 ---
 
-## Scorer — unchanged from v2
+## Scorer
 
-Same enriched context (full validation, protocol titles, material names). See v2 spec.
+### `app/prompts/scorer.py`
+
+```python
+SYSTEM = """You are a research strategy advisor helping a Principal Investigator decide which experiments to fund. You evaluate experiment plans across four axes and assign ranks.
+
+You receive ALL plans at once to enable relative, comparative scoring. Ranks must be unique (no ties).
+
+Return ONLY a valid JSON array — no preamble, no markdown fences. One object per plan:
+
+[
+  {
+    "hypothesis_id": "uuid string",
+    "novelty_score": 0,
+    "novelty_rationale": "...",
+    "evidence_score": 0,
+    "evidence_rationale": "...",
+    "cost_score": 0,
+    "cost_rationale": "...",
+    "risk_score": 0,
+    "risk_rationale": "...",
+    "overall_rank": 1,
+    "recommendation_summary": "2-3 sentence executive summary for the PI"
+  }
+]
+
+Scoring axes (all 0–10):
+- novelty_score: How novel is this experiment? 10 = breaks entirely new ground with cited gaps. 0 = exact replication.
+- evidence_score: How strong is the supporting literature and methodology? 10 = well-evidenced mechanistic rationale, sound controls, follows field standards (e.g. MIQE for qPCR). 0 = speculative, no controls.
+- cost_score: How cost-efficient is this plan? 10 = high value per dollar, achievable on a small grant. 0 = prohibitively expensive relative to potential insight.
+- risk_score: How low-risk is this experiment? 10 = technically straightforward, established methods, known suppliers. 0 = high failure probability, unproven methodology.
+
+overall_rank: 1 = highest combined scientific value. Weigh novelty and evidence most heavily; cost and risk as tiebreakers."""
+
+USER_TEMPLATE = """Evaluate and rank these {n} experiment plans for a Principal Investigator making funding decisions.
+
+{plans_json}"""
+```
 
 ### `app/agents/scorer.py`
 
@@ -445,25 +534,245 @@ class ScorerAgent(AsyncBaseAgent):
         return self.parse_json(raw)
 ```
 
-Scorer and Recommender prompts (`app/prompts/scorer.py`, `app/prompts/recommender.py`) are unchanged from v2.
+
 
 ---
 
-## Recommender — unchanged from v2
+## Recommender
 
-See v2 spec for full code.
+### `app/prompts/recommender.py`
+
+```python
+SYSTEM = """You are a research portfolio advisor. Given scored and ranked experiment plans and the PI's constraints, select the optimal subset to recommend.
+
+Return ONLY valid JSON — no preamble, no markdown fences:
+
+{
+  "selected_ids": ["hypothesis_id_1", "hypothesis_id_2"],
+  "rationale": "2-3 sentences explaining why this combination makes the best portfolio",
+  "total_estimated_cost": "$X,XXX",
+  "portfolio_balance": "Brief note on scientific coverage: e.g. 2 high-novelty experiments + 1 lower-risk anchor"
+}
+
+Selection criteria (in order):
+1. Respect the budget limit — sum of selected plans' cost estimates must not exceed budget_limit if provided
+2. Prefer higher overall_rank (lower number = better)
+3. Prefer scientific diversity — avoid selecting experiments from the same domain if alternatives exist
+4. If budget allows more slots than needed for top-ranked experiments, explain the tradeoff"""
+
+USER_TEMPLATE = """PI constraints:
+- Experiments to select: {n_experiments}
+- Budget limit: {budget_display}
+
+Ranked plans (rank 1 = best):
+{plans_json}"""
+```
+
+### `app/agents/recommender.py`
+
+```python
+import json
+from app.agents.base import AsyncBaseAgent
+from app.prompts.recommender import SYSTEM, USER_TEMPLATE
+
+class RecommenderAgent(AsyncBaseAgent):
+    max_tokens = 1024
+
+    async def run(
+        self,
+        scored_plans: list[dict],
+        n_experiments: int,
+        budget_limit: float | None,
+    ) -> dict:
+        budget_display = f"${budget_limit:,.0f} USD" if budget_limit else "No limit"
+        raw = await self.call(
+            system=SYSTEM,
+            user=USER_TEMPLATE.format(
+                n_experiments=n_experiments,
+                budget_display=budget_display,
+                plans_json=json.dumps(scored_plans, indent=2),
+            ),
+        )
+        result = self.parse_json(raw)
+        assert "selected_ids" in result
+        return result
+```
 
 ---
 
-## Rule Synthesis Agent — unchanged from v2
+## Rule Synthesis Agent
 
-See v2 spec for full prompt and code.
+### `app/prompts/synthesis.py`
+
+```python
+SYSTEM = """You are a scientific quality assurance expert. Review corrections that scientists made to AI-generated experiment plans and distill them into reusable rules.
+
+Rules must be:
+- Specific and actionable (not "be more careful")
+- Scoped to the experiment type
+- Written as instructions for the AI planner to follow on future plans
+
+Return ONLY valid JSON:
+{
+  "rules": [
+    "Always use 200 mM trehalose for HeLa cell cryopreservation — 100 mM shows poor membrane stabilization",
+    "Include vehicle-only control in all gut permeability FITC-dextran assays",
+    "Budget 3x biological replicates minimum for cell viability comparisons"
+  ]
+}
+
+Produce 3–10 rules. Merge similar corrections into one rule. Drop corrections too specific to generalize."""
+
+USER_TEMPLATE = """Synthesize rules from {n} scientist corrections for {experiment_type} experiments:
+
+{corrections_json}"""
+```
+
+### `app/agents/synthesis.py`
+
+```python
+import json
+from app.agents.base import AsyncBaseAgent
+from app.prompts.synthesis import SYSTEM, USER_TEMPLATE
+
+class SynthesisAgent(AsyncBaseAgent):
+    max_tokens = 2048
+
+    async def run(self, experiment_type: str, corrections: list[dict]) -> list[str]:
+        raw = await self.call(
+            system=SYSTEM,
+            user=USER_TEMPLATE.format(
+                experiment_type=experiment_type,
+                n=len(corrections),
+                corrections_json=json.dumps(corrections, indent=2),
+            ),
+        )
+        result = self.parse_json(raw)
+        return result["rules"]
+```
 
 ---
 
-## `app/services/feedback_store.py` — unchanged from v2
+## `app/services/feedback_store.py`
 
-See v2 spec for full code.
+```python
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, desc, func
+from app.models.feedback import Feedback
+from app.models.domain_rule import DomainRule
+from app.agents.synthesis import SynthesisAgent
+from app.config import settings
+from datetime import datetime
+
+_synthesis = SynthesisAgent()
+
+
+async def store_feedback(db: AsyncSession, data: dict) -> Feedback:
+    fb = Feedback(**data)
+    db.add(fb)
+    await db.commit()
+    await db.refresh(fb)
+    return fb
+
+
+async def get_domain_rules(db: AsyncSession, experiment_type: str) -> list[str]:
+    """Get synthesized rules for this experiment type. Returns empty list if none yet."""
+    result = await db.execute(
+        select(DomainRule).where(DomainRule.experiment_type == experiment_type)
+    )
+    row = result.scalar_one_or_none()
+    return row.rules if row else []
+
+
+async def get_recent_feedback(
+    db: AsyncSession, experiment_type: str, limit: int = 3,
+) -> list[dict]:
+    """
+    Get highest-rated corrections submitted AFTER the last synthesis run.
+    These are injected as few-shot examples in the planner prompt until the
+    next synthesis run absorbs them into domain rules.
+    """
+    rule_result = await db.execute(
+        select(DomainRule).where(DomainRule.experiment_type == experiment_type)
+    )
+    rule_row = rule_result.scalar_one_or_none()
+    since = rule_row.last_synthesized_at if rule_row else None
+
+    query = (
+        select(Feedback)
+        .where(Feedback.experiment_type == experiment_type)
+        .order_by(desc(Feedback.rating), desc(Feedback.created_at))
+        .limit(limit)
+    )
+    if since:
+        query = query.where(Feedback.created_at > since)
+
+    rows = (await db.execute(query)).scalars().all()
+    return [
+        {"section": fb.section, "original_content": fb.original_content,
+         "correction": fb.correction, "rating": fb.rating}
+        for fb in rows
+    ]
+
+
+async def count_unsynthesized(db: AsyncSession, experiment_type: str) -> int:
+    """Count corrections accumulated since the last synthesis run."""
+    rule_result = await db.execute(
+        select(DomainRule).where(DomainRule.experiment_type == experiment_type)
+    )
+    rule_row = rule_result.scalar_one_or_none()
+    since = rule_row.last_synthesized_at if rule_row else None
+
+    query = select(func.count()).select_from(Feedback).where(
+        Feedback.experiment_type == experiment_type
+    )
+    if since:
+        query = query.where(Feedback.created_at > since)
+
+    return (await db.execute(query)).scalar() or 0
+
+
+async def maybe_synthesize(db: AsyncSession, experiment_type: str):
+    """
+    Trigger rule synthesis if enough new corrections have accumulated.
+    Called as a fire-and-forget background task from the feedback router.
+    """
+    count = await count_unsynthesized(db, experiment_type)
+    if count < settings.synthesis_threshold:
+        return
+
+    # Fetch ALL corrections for this type — rules are cumulative across all runs
+    all_fb = (await db.execute(
+        select(Feedback)
+        .where(Feedback.experiment_type == experiment_type)
+        .order_by(desc(Feedback.rating))
+    )).scalars().all()
+
+    corrections = [
+        {"section": fb.section, "original_content": fb.original_content[:300],
+         "correction": fb.correction[:300], "rating": fb.rating}
+        for fb in all_fb
+    ]
+
+    rules = await _synthesis.run(experiment_type, corrections)
+
+    # Upsert: update existing rule row or create a new one
+    existing = (await db.execute(
+        select(DomainRule).where(DomainRule.experiment_type == experiment_type)
+    )).scalar_one_or_none()
+
+    if existing:
+        existing.rules = rules
+        existing.source_feedback_count = len(all_fb)
+        existing.last_synthesized_at = datetime.utcnow()
+    else:
+        db.add(DomainRule(
+            experiment_type=experiment_type,
+            rules=rules,
+            source_feedback_count=len(all_fb),
+        ))
+    await db.commit()
+```
 
 ---
 
