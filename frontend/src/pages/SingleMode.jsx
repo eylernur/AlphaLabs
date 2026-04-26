@@ -1,8 +1,109 @@
-// Placeholder — implemented in spec 06_frontend_plan_display
+import { useState } from 'react'
+import HypothesisInput from '../components/input/HypothesisInput'
+import QCResult from '../components/qc/QCResult'
+import ExperimentPlan from '../components/plan/ExperimentPlan'
+import { usePipeline } from '../hooks/usePipeline'
+import { statusLabel, statusColor } from '../utils/formatters'
+
 export default function SingleMode() {
+  const {
+    submit, sessionStatus, hypothesisStatuses, qcResults, planResults,
+    qualityWarnings, results, isSubmitting, isLoadingResults, reset
+  } = usePipeline()
+  const [hypothesis, setHypothesis] = useState('')
+
+  const handleSubmit = async () => {
+    if (!hypothesis.trim()) return
+    await submit([hypothesis.trim()])
+  }
+
+  // In single mode there is one hypothesis
+  const hypothesisId = Object.keys(hypothesisStatuses)[0]
+  const currentStatus = hypothesisId ? hypothesisStatuses[hypothesisId] : null
+  const isActive = currentStatus && currentStatus !== 'complete' && currentStatus !== 'failed'
+
+  // Progressive data from SSE
+  const qcResult = hypothesisId ? qcResults[hypothesisId] : null
+  const plan = hypothesisId ? planResults[hypothesisId] : null
+  const quality = hypothesisId ? qualityWarnings[hypothesisId] : null
+
+  // Final results (for score data + plan_id, available after completion)
+  const finalResult = results[0] ?? null
+
   return (
-    <div className="max-w-3xl mx-auto">
-      <p className="text-gray-400 text-sm">Single mode — coming in spec 06.</p>
+    <div className="max-w-3xl mx-auto space-y-8">
+      <section>
+        <h1 className="text-2xl font-semibold mb-1">AI Scientist</h1>
+        <p className="text-gray-500 text-sm mb-6">
+          Enter a scientific hypothesis. The tool checks the literature, then generates a complete experiment plan.
+        </p>
+        <HypothesisInput
+          value={hypothesis}
+          onChange={setHypothesis}
+          onSubmit={handleSubmit}
+          isLoading={isSubmitting || isActive}
+          onReset={reset}
+          hasResult={!!plan || !!finalResult}
+        />
+      </section>
+
+      {/* Quality warning — shown after parsing if hypothesis is weak */}
+      {quality && quality.hypothesis_quality < 0.7 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="font-medium mb-1">
+            Hypothesis quality: {Math.round(quality.hypothesis_quality * 100)}%
+          </p>
+          {quality.quality_issues?.length > 0 && (
+            <ul className="space-y-0.5 text-amber-700">
+              {quality.quality_issues.map((issue, i) => (
+                <li key={i} className="flex gap-2"><span>•</span><span>{issue}</span></li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-amber-600 mt-2">
+            The plan will still be generated, but results may be less precise.
+          </p>
+        </div>
+      )}
+
+      {/* Progress indicator */}
+      {isActive && (
+        <div className="flex items-center gap-3 text-sm">
+          <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+          <span className={statusColor(currentStatus)}>{statusLabel(currentStatus)}</span>
+        </div>
+      )}
+
+      {/* QC Result — appears from SSE while planner is still running */}
+      {qcResult && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Literature check</h2>
+          <QCResult qcResult={qcResult} />
+        </section>
+      )}
+
+      {/* Plan — appears from SSE when plan_done fires, before scoring finishes */}
+      {(plan || finalResult?.plan) && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Experiment plan</h2>
+          <ExperimentPlan
+            plan={plan || finalResult.plan}
+            planId={finalResult?.plan?.plan_id}
+            hypothesisText={hypothesis}
+            experimentType={quality?.experiment_type || finalResult?.experiment_type}
+          />
+        </section>
+      )}
+
+      {currentStatus === 'failed' && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          Pipeline failed. Check the backend logs and try again.
+        </div>
+      )}
+
+      {isLoadingResults && (
+        <div className="text-sm text-gray-400 animate-pulse">Loading scores…</div>
+      )}
     </div>
   )
 }
