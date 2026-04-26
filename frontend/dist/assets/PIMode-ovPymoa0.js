@@ -1,1 +1,0 @@
-import{j as s}from"./index-DsL71TBn.js";function e(){return s.jsx("div",{className:"max-w-5xl mx-auto",children:s.jsx("p",{className:"text-gray-400 text-sm",children:"PI Dashboard — coming in spec 07."})})}export{e as default};

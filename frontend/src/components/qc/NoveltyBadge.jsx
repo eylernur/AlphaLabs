@@ -16,8 +16,9 @@ const SIGNAL_CONFIG = {
   },
 }
 
-export default function NoveltyBadge({ noveltySignal }) {
-  const config = SIGNAL_CONFIG[noveltySignal]
+// Accepts either `noveltySignal` (QCResult) or `signal` (RankingTable) prop
+export default function NoveltyBadge({ noveltySignal, signal }) {
+  const config = SIGNAL_CONFIG[noveltySignal ?? signal]
   if (!config) return null
 
   return (
