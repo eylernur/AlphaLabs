@@ -9,6 +9,7 @@ const usePipelineStore = create((set) => ({
   qcResults: {},            // { hypothesisId: qcResultObject } — populated from SSE
   planResults: {},          // { hypothesisId: planObject } — populated from SSE
   qualityWarnings: {},      // { hypothesisId: { quality, issues } } — from parser
+  learningTraces: {},       // { hypothesisId: learning trace from planning stage }
 
   results: [],              // full results from GET /results (after completion)
   nExperiments: 3,
@@ -22,7 +23,7 @@ const usePipelineStore = create((set) => ({
   setSession: (sessionId, mode) =>
     set({ sessionId, mode, sessionStatus: 'running',
           hypothesisStatuses: {}, qcResults: {}, planResults: {}, qualityWarnings: {},
-          results: [], recommendation: null }),
+          learningTraces: {}, results: [], recommendation: null }),
 
   updateHypothesisStatus: (hypothesisId, status) =>
     set(s => ({ hypothesisStatuses: { ...s.hypothesisStatuses, [hypothesisId]: status } })),
@@ -36,6 +37,9 @@ const usePipelineStore = create((set) => ({
   setQualityWarning: (hypothesisId, data) =>
     set(s => ({ qualityWarnings: { ...s.qualityWarnings, [hypothesisId]: data } })),
 
+  setLearningTrace: (hypothesisId, data) =>
+    set(s => ({ learningTraces: { ...s.learningTraces, [hypothesisId]: data } })),
+
   setSessionStatus: (status) => set({ sessionStatus: status }),
   setResults: (results) => set({ results, isLoadingResults: false }),
   setRecommendation: (rec) => set({ recommendation: rec }),
@@ -47,7 +51,7 @@ const usePipelineStore = create((set) => ({
   reset: () => set({
     sessionId: null, sessionStatus: null, mode: null,
     hypothesisStatuses: {}, qcResults: {}, planResults: {}, qualityWarnings: {},
-    results: [], recommendation: null, isSubmitting: false, isLoadingResults: false,
+    learningTraces: {}, results: [], recommendation: null, isSubmitting: false, isLoadingResults: false,
   }),
 }))
 

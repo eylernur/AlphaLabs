@@ -28,12 +28,7 @@ class ExperimentPlannerAgent(AsyncBaseAgent):
             )
 
         if recent_feedback:
-            examples = "\n\n".join(
-                f"[{fb['section']}] Rating {fb['rating']}/5:\n"
-                f"AI wrote: {fb['original_content'][:200]}...\n"
-                f"Corrected: {fb['correction'][:200]}..."
-                for fb in recent_feedback[:3]
-            )
+            examples = self._format_feedback_examples(recent_feedback)
             system += RECENT_FEEDBACK_BLOCK.format(feedback_examples=examples)
 
         # Build targeted search queries for grounding
@@ -86,6 +81,37 @@ class ExperimentPlannerAgent(AsyncBaseAgent):
         result = self.parse_json(raw)
         assert "protocol" in result and "materials" in result
         return result
+
+    @staticmethod
+    def _format_feedback_examples(feedback: list[dict]) -> str:
+        by_section: dict[str, list[dict]] = {}
+        for fb in feedback[:5]:
+            by_section.setdefault(fb.get("section", "general"), []).append(fb)
+
+        blocks = []
+        for section, rows in by_section.items():
+            lines = [f"SECTION: {section.upper()}"]
+            for fb in rows:
+                annotations = fb.get("annotations") or {}
+                category = fb.get("category") or annotations.get("category") or "uncategorized"
+                summary = fb.get("summary") or annotations.get("summary") or fb.get("correction", "")
+                changes = fb.get("changed_fields") or annotations.get("changed_fields") or []
+                change_lines = []
+                for change in changes[:3]:
+                    change_lines.append(
+                        f"- {change.get('field')}: {change.get('old_value')!r} -> "
+                        f"{change.get('new_value')!r}"
+                    )
+                lines.append(
+                    f"[{category}] similarity={fb.get('similarity', 0):.2f} "
+                    f"rating={fb.get('rating')}/5\n"
+                    f"Prior hypothesis: {(fb.get('source_hypothesis') or '')[:220]}\n"
+                    f"Lesson: {summary}\n"
+                    f"Field changes:\n" + ("\n".join(change_lines) if change_lines else "- none captured")
+                )
+            blocks.append("\n\n".join(lines))
+
+        return "\n\n---\n\n".join(blocks)
 
     @staticmethod
     def _extract_cell_line(text: str) -> str | None:

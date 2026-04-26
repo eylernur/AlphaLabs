@@ -14,7 +14,7 @@ from app.models.qc_result import NoveltySignal, QCResult
 from app.models.score import Score
 from app.models.session import PipelineSession, SessionStatus
 from app.orchestrator.sse_manager import sse_manager
-from app.services.feedback_store import get_domain_rules, get_recent_feedback
+from app.services.feedback_store import build_learning_trace, get_domain_rules, get_recent_feedback
 
 _parser = HypothesisParserAgent()
 _qc = LiteratureQCAgent()
@@ -110,15 +110,11 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
 
             exp_type = parsed.get("experiment_type", "other")
             domain_rules = await get_domain_rules(db, exp_type)
-            recent_fb = await get_recent_feedback(db, exp_type)
+            recent_fb = await get_recent_feedback(db, exp_type, hypothesis_text=raw_text)
+            learning_trace = build_learning_trace(exp_type, domain_rules, recent_fb)
 
             # Emit learning context so it's visible in the SSE stream
-            await _emit(session_id, hypothesis_id, "planning", data={
-                "experiment_type": exp_type,
-                "domain_rules_count": len(domain_rules),
-                "domain_rules": domain_rules,
-                "recent_feedback_count": len(recent_fb),
-            })
+            await _emit(session_id, hypothesis_id, "planning", data=learning_trace)
 
             plan_result = await _planner.run(raw_text, parsed, qc_result, domain_rules, recent_fb)
 

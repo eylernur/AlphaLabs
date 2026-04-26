@@ -30,18 +30,18 @@ export default function ReviewModal({ plan, planId, experimentType, onClose, onS
   const handleSubmit = async ({ section, original_content, correction, rating }) => {
     setIsSubmitting(true)
     try {
-      // Store feedback and apply correction to plan in parallel
-      const [, correctionResult] = await Promise.all([
-        submitFeedback({
-          plan_id: planId,
-          experiment_type: experimentType ?? 'other',
-          section,
-          original_content,
-          correction,
-          rating,
-        }),
-        applyCorrection(planId, section, correction),
-      ])
+      // First patch the current plan. Then store the resulting structured
+      // before/after signal so future generations can learn from it.
+      const correctionResult = await applyCorrection(planId, section, correction)
+      await submitFeedback({
+        plan_id: planId,
+        experiment_type: experimentType ?? 'other',
+        section,
+        original_content,
+        correction,
+        rating,
+        annotations: correctionResult.annotations,
+      })
 
       setCorrectedSections(prev => new Set([...prev, section]))
       onSectionUpdated?.(section, correctionResult.updated_data)

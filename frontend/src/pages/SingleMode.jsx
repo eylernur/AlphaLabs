@@ -9,7 +9,7 @@ import { statusLabel, statusColor } from '../utils/formatters'
 export default function SingleMode() {
   const {
     submit, sessionStatus, hypothesisStatuses, qcResults, planResults,
-    qualityWarnings, results, isSubmitting, isLoadingResults, reset
+    qualityWarnings, learningTraces, results, isSubmitting, isLoadingResults, reset
   } = usePipeline()
   const [hypothesis, setHypothesis] = useState('')
 
@@ -27,6 +27,7 @@ export default function SingleMode() {
   const qcResult = hypothesisId ? qcResults[hypothesisId] : null
   const plan = hypothesisId ? planResults[hypothesisId] : null
   const quality = hypothesisId ? qualityWarnings[hypothesisId] : null
+  const learningTrace = hypothesisId ? learningTraces[hypothesisId] : null
 
   // Final results (for score data + plan_id, available after completion)
   const finalResult = results[0] ?? null
@@ -91,6 +92,49 @@ export default function SingleMode() {
         <section>
           <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Literature check</h2>
           <QCResult qcResult={qcResult} />
+        </section>
+      )}
+
+      {/* Learning trace — proves prior feedback was used for this generation */}
+      {learningTrace?.learning_applied && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Learning applied</h2>
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-medium">
+                {learningTrace.domain_rules_count} domain rule{learningTrace.domain_rules_count !== 1 ? 's' : ''} · {learningTrace.relevant_feedback_count} similar correction{learningTrace.relevant_feedback_count !== 1 ? 's' : ''}
+              </p>
+              {learningTrace.experiment_type && (
+                <span className="text-xs bg-white/70 border border-blue-100 px-2 py-0.5 rounded-full">
+                  {learningTrace.experiment_type}
+                </span>
+              )}
+            </div>
+
+            {learningTrace.domain_rules?.length > 0 && (
+              <ul className="space-y-1 text-blue-800">
+                {learningTrace.domain_rules.slice(0, 3).map((rule, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span>•</span>
+                    <span>{rule}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {learningTrace.relevant_feedback?.length > 0 && (
+              <div className="space-y-2">
+                {learningTrace.relevant_feedback.slice(0, 2).map((fb, i) => (
+                  <div key={i} className="rounded-lg bg-white/70 border border-blue-100 p-3">
+                    <p className="text-xs uppercase tracking-wide text-blue-500 font-semibold mb-1">
+                      {fb.section} · {fb.category || 'correction'} · similarity {fb.similarity}
+                    </p>
+                    <p className="text-blue-900">{fb.summary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       )}
 

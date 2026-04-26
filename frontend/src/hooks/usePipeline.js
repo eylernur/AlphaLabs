@@ -34,6 +34,9 @@ export function usePipeline() {
       if (event.status === 'qc_done' && event.data) {
         store.setQCResult(event.hypothesis_id, event.data)
       }
+      if (event.status === 'planning' && event.data) {
+        store.setLearningTrace(event.hypothesis_id, event.data)
+      }
       if (event.status === 'plan_done' && event.data) {
         store.setPlanResult(event.hypothesis_id, event.data)
       }
@@ -67,6 +70,7 @@ export function usePipeline() {
     qcResults: store.qcResults,
     planResults: store.planResults,
     qualityWarnings: store.qualityWarnings,
+    learningTraces: store.learningTraces,
     results: store.results,
     isSubmitting: store.isSubmitting,
     isLoadingResults: store.isLoadingResults,

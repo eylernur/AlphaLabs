@@ -48,8 +48,11 @@ DOMAIN RULES FOR {experiment_type} EXPERIMENTS (learned from expert reviews — 
 
 RECENT_FEEDBACK_BLOCK = """
 ---
-RECENT SCIENTIST CORRECTIONS (apply these lessons):
+RELEVANT SCIENTIST CORRECTIONS (retrieved from similar past experiments):
 {feedback_examples}
+
+Apply these lessons section-by-section. If a correction says a prior value was wrong
+and gives a replacement, do not repeat the old value in the matching section.
 ---"""
 
 USER_TEMPLATE = """Generate a complete experiment plan.
