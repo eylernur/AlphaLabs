@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,33 +15,7 @@ router = APIRouter(tags=["recommendations"])
 _recommender = RecommenderAgent()
 
 
-@router.post("/recommendations", response_model=RecommendationOut)
-async def get_recommendation(
-    payload: RecommendationRequest,
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    Applies PI constraints (N experiments, budget limit) to the scored plans
-    and returns the recommended subset with rationale.
-    Requires session status to be 'complete'.
-    """
-    session = (await db.execute(
-        select(PipelineSession).where(PipelineSession.id == payload.session_id)
-    )).scalar_one_or_none()
-    if not session:
-        raise HTTPException(404, "Session not found")
-    if session.status != "complete":
-        raise HTTPException(409, "Session is not complete yet")
-
-    hypotheses = (await db.execute(
-        select(Hypothesis)
-        .where(Hypothesis.session_id == payload.session_id)
-        .options(
-            selectinload(Hypothesis.score),
-            selectinload(Hypothesis.experiment_plan),
-        )
-    )).scalars().all()
-
+async def _build_scored_plans(hypotheses):
     scored_plans = []
     for h in hypotheses:
         if not h.score:
@@ -61,9 +36,60 @@ async def get_recommendation(
             "budget_total": budget_total,
             "experiment_type": h.experiment_type,
         })
+    return scored_plans
 
+
+@router.post("/recommendations", response_model=RecommendationOut)
+async def get_recommendation(
+    payload: RecommendationRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    session = (await db.execute(
+        select(PipelineSession).where(PipelineSession.id == payload.session_id)
+    )).scalar_one_or_none()
+    if not session:
+        raise HTTPException(404, "Session not found")
+    if session.status != "complete":
+        raise HTTPException(409, "Session is not complete yet")
+
+    hypotheses = (await db.execute(
+        select(Hypothesis)
+        .where(Hypothesis.session_id == payload.session_id)
+        .options(selectinload(Hypothesis.score), selectinload(Hypothesis.experiment_plan))
+    )).scalars().all()
+
+    scored_plans = await _build_scored_plans(hypotheses)
     if not scored_plans:
         raise HTTPException(409, "No scored plans available for this session")
+
+    return await _recommender.run(
+        scored_plans=scored_plans,
+        n_experiments=payload.n_experiments,
+        budget_limit=payload.budget_limit,
+    )
+
+
+class LibraryRecommendationRequest(BaseModel):
+    hypothesis_ids: list[str]
+    n_experiments: int = Field(ge=1, le=10)
+    budget_limit: float | None = None
+
+
+@router.post("/recommendations/from-library", response_model=RecommendationOut)
+async def get_recommendation_from_library(
+    payload: LibraryRecommendationRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Recommendation over an ad-hoc selection of library hypotheses."""
+    hypotheses = (await db.execute(
+        select(Hypothesis)
+        .where(Hypothesis.id.in_(payload.hypothesis_ids))
+        .options(selectinload(Hypothesis.score), selectinload(Hypothesis.experiment_plan))
+    )).scalars().all()
+
+    scored_plans = await _build_scored_plans(hypotheses)
+    if not scored_plans:
+        raise HTTPException(409, "No scored plans found for the given hypothesis IDs")
 
     return await _recommender.run(
         scored_plans=scored_plans,

@@ -16,10 +16,13 @@ export default function Header() {
         </div>
         <nav className="flex items-center gap-1">
           <NavLink to="/" end className={linkClass}>
-            Single
+            Plan Experiment
           </NavLink>
           <NavLink to="/pi" className={linkClass}>
             PI Dashboard
+          </NavLink>
+          <NavLink to="/library" className={linkClass}>
+            Library
           </NavLink>
         </nav>
       </div>

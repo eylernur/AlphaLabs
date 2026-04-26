@@ -4,6 +4,7 @@ import Header from './components/layout/Header'
 
 const SingleMode = lazy(() => import('./pages/SingleMode'))
 const PIMode = lazy(() => import('./pages/PIMode'))
+const Library = lazy(() => import('./pages/Library'))
 
 function PageLoader() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<SingleMode />} />
             <Route path="/pi" element={<PIMode />} />
+            <Route path="/library" element={<Library />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

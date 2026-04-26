@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import SectionAnnotator from './SectionAnnotator'
-import { submitFeedback } from '../../services/api'
+import { submitFeedback, applyCorrection } from '../../services/api'
 
 const SECTIONS = [
   { id: 'protocol', label: 'Protocol' },
@@ -10,7 +10,7 @@ const SECTIONS = [
   { id: 'validation', label: 'Validation' },
 ]
 
-export default function ReviewModal({ plan, planId, experimentType, onClose }) {
+export default function ReviewModal({ plan, planId, experimentType, onClose, onSectionUpdated }) {
   const [activeSection, setActiveSection] = useState('protocol')
   const [correctedSections, setCorrectedSections] = useState(new Set())
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -30,18 +30,24 @@ export default function ReviewModal({ plan, planId, experimentType, onClose }) {
   const handleSubmit = async ({ section, original_content, correction, rating }) => {
     setIsSubmitting(true)
     try {
-      await submitFeedback({
-        plan_id: planId,
-        experiment_type: experimentType ?? 'other',
-        section,
-        original_content,
-        correction,
-        rating,
-      })
+      // Store feedback and apply correction to plan in parallel
+      const [, correctionResult] = await Promise.all([
+        submitFeedback({
+          plan_id: planId,
+          experiment_type: experimentType ?? 'other',
+          section,
+          original_content,
+          correction,
+          rating,
+        }),
+        applyCorrection(planId, section, correction),
+      ])
+
       setCorrectedSections(prev => new Set([...prev, section]))
-      showToast(`${section.charAt(0).toUpperCase() + section.slice(1)} correction saved`)
+      onSectionUpdated?.(section, correctionResult.updated_data)
+      showToast(`${section.charAt(0).toUpperCase() + section.slice(1)} updated in plan`)
     } catch (e) {
-      showToast('Failed to save correction — check connection', 'error')
+      showToast('Failed to apply correction — check connection', 'error')
     } finally {
       setIsSubmitting(false)
     }
@@ -60,7 +66,7 @@ export default function ReviewModal({ plan, planId, experimentType, onClose }) {
           <div>
             <h2 className="font-semibold text-gray-900">Scientist review</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              Corrections are stored and used to improve future plans for {experimentType} experiments.
+              Corrections update this plan immediately and improve future plans for {experimentType} experiments.
             </p>
           </div>
           <button

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import HypothesisInput from '../components/input/HypothesisInput'
 import QCResult from '../components/qc/QCResult'
 import ExperimentPlan from '../components/plan/ExperimentPlan'
+import ScoreCard from '../components/scoring/ScoreCard'
 import { usePipeline } from '../hooks/usePipeline'
 import { statusLabel, statusColor } from '../utils/formatters'
 
@@ -42,6 +43,7 @@ export default function SingleMode() {
           onChange={setHypothesis}
           onSubmit={handleSubmit}
           isLoading={isSubmitting || isActive}
+          isDone={sessionStatus === 'complete'}
           onReset={reset}
           hasResult={!!plan || !!finalResult}
         />
@@ -92,6 +94,21 @@ export default function SingleMode() {
             hypothesisText={hypothesis}
             experimentType={quality?.experiment_type || finalResult?.experiment_type}
           />
+        </section>
+      )}
+
+      {/* Score — shown as soon as final results arrive */}
+      {finalResult?.score && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Experiment score</h2>
+          <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+            <ScoreCard score={finalResult.score} />
+            {finalResult.score.recommendation_summary && (
+              <p className="text-sm text-gray-600 border-t border-gray-100 pt-3 leading-relaxed">
+                {finalResult.score.recommendation_summary}
+              </p>
+            )}
+          </div>
         </section>
       )}
 
