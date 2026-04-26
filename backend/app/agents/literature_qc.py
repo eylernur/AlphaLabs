@@ -4,7 +4,7 @@ from app.prompts.literature_qc import SYSTEM, USER_TEMPLATE
 
 
 class LiteratureQCAgent(AsyncBaseAgent):
-    max_tokens = 2048
+    max_tokens = 8192
 
     async def run(self, hypothesis_text: str, parsed: dict) -> dict:
         intervention = parsed.get("intervention", "")

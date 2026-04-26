@@ -5,7 +5,7 @@ from app.prompts.scorer import SYSTEM, USER_TEMPLATE
 
 
 class ScorerAgent(AsyncBaseAgent):
-    max_tokens = 4096
+    max_tokens = 8192
 
     async def run(self, plans_with_context: list[dict]) -> list[dict]:
         plans_summary = []

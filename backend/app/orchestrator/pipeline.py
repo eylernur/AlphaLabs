@@ -112,6 +112,14 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
             domain_rules = await get_domain_rules(db, exp_type)
             recent_fb = await get_recent_feedback(db, exp_type)
 
+            # Emit learning context so it's visible in the SSE stream
+            await _emit(session_id, hypothesis_id, "planning", data={
+                "experiment_type": exp_type,
+                "domain_rules_count": len(domain_rules),
+                "domain_rules": domain_rules,
+                "recent_feedback_count": len(recent_fb),
+            })
+
             plan_result = await _planner.run(raw_text, parsed, qc_result, domain_rules, recent_fb)
 
             plan_row = ExperimentPlan(

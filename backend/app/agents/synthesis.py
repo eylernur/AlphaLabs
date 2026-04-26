@@ -5,7 +5,7 @@ from app.prompts.synthesis import SYSTEM, USER_TEMPLATE
 
 
 class SynthesisAgent(AsyncBaseAgent):
-    max_tokens = 2048
+    max_tokens = 4096
 
     async def run(self, experiment_type: str, corrections: list[dict]) -> list[str]:
         raw = await self.call(

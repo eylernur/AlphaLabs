@@ -3,7 +3,7 @@ from app.prompts.hypothesis_parser import SYSTEM, USER_TEMPLATE
 
 
 class HypothesisParserAgent(AsyncBaseAgent):
-    max_tokens = 512
+    max_tokens = 1024
 
     async def run(self, hypothesis_text: str) -> dict:
         raw = await self.call(system=SYSTEM, user=USER_TEMPLATE.format(hypothesis=hypothesis_text))
