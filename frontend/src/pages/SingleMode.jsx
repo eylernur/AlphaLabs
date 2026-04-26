@@ -49,22 +49,32 @@ export default function SingleMode() {
         />
       </section>
 
-      {/* Quality warning — shown after parsing if hypothesis is weak */}
-      {quality && quality.hypothesis_quality < 0.7 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+      {/* Hypothesis quality — always shown after parsing */}
+      {quality && (
+        <div className={`rounded-lg border p-4 text-sm ${
+          quality.hypothesis_quality >= 0.7
+            ? 'border-green-200 bg-green-50 text-green-800'
+            : quality.hypothesis_quality >= 0.5
+            ? 'border-amber-200 bg-amber-50 text-amber-800'
+            : 'border-red-200 bg-red-50 text-red-800'
+        }`}>
           <p className="font-medium mb-1">
             Hypothesis quality: {Math.round(quality.hypothesis_quality * 100)}%
           </p>
-          {quality.quality_issues?.length > 0 && (
-            <ul className="space-y-0.5 text-amber-700">
+          {quality.quality_issues?.length > 0 ? (
+            <ul className="space-y-0.5 mt-1">
               {quality.quality_issues.map((issue, i) => (
                 <li key={i} className="flex gap-2"><span>•</span><span>{issue}</span></li>
               ))}
             </ul>
+          ) : (
+            <p className="opacity-80">No issues detected — hypothesis is well-formed.</p>
           )}
-          <p className="text-xs text-amber-600 mt-2">
-            The plan will still be generated, but results may be less precise.
-          </p>
+          {quality.hypothesis_quality < 0.7 && (
+            <p className="text-xs opacity-70 mt-2">
+              The plan will still be generated, but results may be less precise.
+            </p>
+          )}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy } from 'react'
+import { useState, useEffect, useRef, Suspense, lazy } from 'react'
 import ProtocolSection from './ProtocolSection'
 import MaterialsTable from './MaterialsTable'
 import BudgetBreakdown from './BudgetBreakdown'
@@ -25,13 +25,20 @@ export default function ExperimentPlan({ plan, planId, hypothesisText, experimen
   const [showReview, setShowReview] = useState(false)
   const [localPlan, setLocalPlan] = useState(plan)
   const [correctedSections, setCorrectedSections] = useState(new Set())
+  const correctedRef = useRef(new Set())
 
-  // Sync if plan prop changes (e.g. finalResult replaces SSE plan)
-  useEffect(() => { setLocalPlan(plan) }, [plan])
+  // Only sync plan prop when no corrections have been applied yet.
+  // Once the scientist edits the plan we own the local state — never overwrite it.
+  useEffect(() => {
+    if (correctedRef.current.size === 0) {
+      setLocalPlan(plan)
+    }
+  }, [plan])
 
   if (!localPlan) return null
 
   const handleSectionUpdated = (section, updatedData) => {
+    correctedRef.current.add(section)
     setLocalPlan(prev => ({ ...prev, [section]: updatedData }))
     setCorrectedSections(prev => new Set([...prev, section]))
   }

@@ -2,7 +2,9 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.agents.base import AsyncBaseAgent
 from app.database import get_db
@@ -21,7 +23,7 @@ class ApplyCorrectionRequest(BaseModel):
 class CorrectionAgent(AsyncBaseAgent):
     max_tokens: int = 4096
     json_mode: bool = True
-    reasoning_effort: str | None = "none"
+    reasoning_effort: str | None = "low"  # needs minimal reasoning to locate + modify fields
 
 
 _agent = CorrectionAgent()
@@ -67,8 +69,9 @@ async def apply_correction(
     current_data = getattr(plan, body.section)
     updated_data = await _apply_correction(body.section, current_data, body.correction)
 
-    # Persist the corrected section
+    # Persist — flag_modified is required for SQLAlchemy to detect JSON column mutations
     setattr(plan, body.section, updated_data)
+    flag_modified(plan, body.section)
     await db.commit()
 
     return {"section": body.section, "updated_data": updated_data}
