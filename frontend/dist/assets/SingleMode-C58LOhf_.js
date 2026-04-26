@@ -1,0 +1,1 @@
+import{j as e}from"./index-BatLJCDa.js";function t(){return e.jsx("div",{className:"max-w-3xl mx-auto",children:e.jsx("p",{className:"text-gray-400 text-sm",children:"Single mode — coming in spec 06."})})}export{t as default};
