@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.experiment_planner import ExperimentPlannerAgent
 from app.agents.hypothesis_parser import HypothesisParserAgent
 from app.agents.literature_qc import LiteratureQCAgent
+from app.agents.memory_critic import MemoryCriticAgent
 from app.agents.scorer import ScorerAgent
 from app.database import AsyncSessionLocal
 from app.models.experiment_plan import ExperimentPlan
@@ -14,12 +16,32 @@ from app.models.qc_result import NoveltySignal, QCResult
 from app.models.score import Score
 from app.models.session import PipelineSession, SessionStatus
 from app.orchestrator.sse_manager import sse_manager
-from app.services.feedback_store import build_learning_trace, get_domain_rules, get_recent_feedback
+from app.services.feedback_store import build_learning_trace, get_domain_rules, get_section_memories
+
+logger = logging.getLogger(__name__)
 
 _parser = HypothesisParserAgent()
 _qc = LiteratureQCAgent()
 _planner = ExperimentPlannerAgent()
+_memory_critic = MemoryCriticAgent()
 _scorer = ScorerAgent()
+
+
+def _max_memory_similarity(section_memories: dict[str, list[dict]]) -> float:
+    scores = [
+        float(memory.get("similarity", 0.0) or 0.0)
+        for memories in section_memories.values()
+        for memory in memories
+    ]
+    return max(scores) if scores else 0.0
+
+
+def _should_run_memory_critic(
+    domain_rules: list[str],
+    section_memories: dict[str, list[dict]],
+) -> bool:
+    """Keep critic out of the hot path unless there is real learning context."""
+    return bool(domain_rules) or _max_memory_similarity(section_memories) >= 0.35
 
 
 async def _emit(
@@ -86,9 +108,16 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
 
             qc_result = await _qc.run(raw_text, parsed)
 
+            raw_signal = qc_result.get("novelty_signal", "incremental")
+            try:
+                novelty_signal = NoveltySignal(raw_signal.lower() if isinstance(raw_signal, str) else raw_signal)
+            except (ValueError, AttributeError):
+                logger.warning("Unknown novelty_signal %r — defaulting to incremental", raw_signal)
+                novelty_signal = NoveltySignal.incremental
+
             qc_row = QCResult(
                 hypothesis_id=hypothesis_id,
-                novelty_signal=NoveltySignal(qc_result["novelty_signal"]),
+                novelty_signal=novelty_signal,
                 references=qc_result.get("references", []),
                 evidence_score=float(qc_result.get("evidence_score", 0.0)),
                 cited_gaps=qc_result.get("cited_gaps"),
@@ -110,13 +139,46 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
 
             exp_type = parsed.get("experiment_type", "other")
             domain_rules = await get_domain_rules(db, exp_type)
-            recent_fb = await get_recent_feedback(db, exp_type, hypothesis_text=raw_text)
-            learning_trace = build_learning_trace(exp_type, domain_rules, recent_fb)
+            try:
+                section_memories = await get_section_memories(db, exp_type, raw_text, parsed)
+            except Exception as mem_err:
+                logger.warning("get_section_memories failed (non-fatal): %s", mem_err)
+                section_memories = {}
 
-            # Emit learning context so it's visible in the SSE stream
-            await _emit(session_id, hypothesis_id, "planning", data=learning_trace)
+            plan_result = await _planner.run(
+                raw_text,
+                parsed,
+                qc_result,
+                domain_rules,
+                section_memories,
+            )
+            critic_fixes = []
+            critic_status = "skipped_no_relevant_memory"
+            critic_error = None
+            if _should_run_memory_critic(domain_rules, section_memories):
+                try:
+                    critic_result = await _memory_critic.run(
+                        plan_result,
+                        section_memories,
+                        domain_rules,
+                    )
+                    plan_result = critic_result["plan"]
+                    critic_fixes = critic_result.get("applied_fixes", [])
+                    critic_status = "applied" if critic_fixes else "checked_no_fixes"
+                except Exception as e:
+                    # The critic is an improvement layer, not a required pipeline stage.
+                    # Fall back to the planner output so batch runs don't lose hypotheses.
+                    critic_status = "failed_fallback_used"
+                    critic_error = str(e)[:300]
 
-            plan_result = await _planner.run(raw_text, parsed, qc_result, domain_rules, recent_fb)
+            learning_trace = build_learning_trace(
+                exp_type,
+                domain_rules,
+                section_memories,
+                critic_fixes=critic_fixes,
+                critic_status=critic_status,
+                critic_error=critic_error,
+            )
 
             plan_row = ExperimentPlan(
                 hypothesis_id=hypothesis_id,
@@ -132,7 +194,12 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
 
             await _set_status(db, hypothesis_id, HypothesisStatus.plan_done)
             # Emit full plan — frontend renders it progressively
-            await _emit(session_id, hypothesis_id, "plan_done", data=plan_result)
+            await _emit(
+                session_id,
+                hypothesis_id,
+                "plan_done",
+                data={**plan_result, "learning_trace": learning_trace},
+            )
 
             return {
                 "hypothesis_id": hypothesis_id,
@@ -144,6 +211,7 @@ async def _process_one(session_id: str, hypothesis_id: str, raw_text: str) -> di
             }
 
         except Exception as e:
+            logger.exception("Pipeline failed for hypothesis %s: %s", hypothesis_id, e)
             await _set_status(db, hypothesis_id, HypothesisStatus.failed, str(e))
             await _emit(session_id, hypothesis_id, "failed", str(e))
             return None

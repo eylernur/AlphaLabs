@@ -12,6 +12,16 @@ from app.models.hypothesis import Hypothesis
 
 _synthesis = SynthesisAgent()
 
+PLAN_SECTIONS = ("protocol", "materials", "budget", "timeline", "validation")
+
+SECTION_QUERY_HINTS = {
+    "protocol": "protocol steps durations concentrations incubation temperatures controls procedure",
+    "materials": "materials reagents suppliers catalog numbers quantities equipment consumables",
+    "budget": "budget cost estimate line item price assumptions funding",
+    "timeline": "timeline duration phase milestones dependencies scheduling days weeks",
+    "validation": "validation success criteria controls statistics failure modes reproducibility",
+}
+
 
 async def store_feedback(db: AsyncSession, data: dict) -> Feedback:
     fb = Feedback(**data)
@@ -76,14 +86,99 @@ async def get_recent_feedback(
     return [item[3] for item in scored[:limit]]
 
 
+async def get_section_memories(
+    db: AsyncSession,
+    experiment_type: str,
+    hypothesis_text: str,
+    parsed: dict | None = None,
+    limit_per_section: int = 2,
+) -> dict[str, list[dict]]:
+    """
+    Retrieve feedback memories separately for each plan section.
+
+    This is the lightweight RAG layer: every correction is treated as a memory
+    object with metadata, before/after fields, and a source hypothesis. We rank
+    candidate memories by similarity to a section-specific query.
+    """
+    query = (
+        select(Feedback, Hypothesis)
+        .join(ExperimentPlan, Feedback.plan_id == ExperimentPlan.id)
+        .join(Hypothesis, ExperimentPlan.hypothesis_id == Hypothesis.id)
+        .where(Feedback.experiment_type == experiment_type)
+        .order_by(desc(Feedback.rating), desc(Feedback.created_at))
+        .limit(75)
+    )
+    rows = (await db.execute(query)).all()
+
+    parsed_bits = " ".join(
+        str(parsed.get(key, ""))
+        for key in ["intervention", "outcome", "mechanism", "control", "domain"]
+        if parsed
+    )
+
+    memories_by_section: dict[str, list[dict]] = {}
+    for section in PLAN_SECTIONS:
+        section_query = " ".join([
+            hypothesis_text,
+            parsed_bits,
+            section,
+            SECTION_QUERY_HINTS[section],
+        ])
+
+        scored = []
+        for fb, h in rows:
+            memory_text = _memory_text(fb, h)
+            section_boost = 0.25 if fb.section == section else 0.0
+            category_boost = 0.1 if _category_matches_section(
+                (fb.annotations or {}).get("category"), section
+            ) else 0.0
+            similarity = _text_similarity(section_query, memory_text) + section_boost + category_boost
+            if similarity <= 0:
+                continue
+            scored.append((
+                similarity,
+                fb.rating,
+                fb.created_at,
+                _feedback_to_dict(fb, h, similarity),
+            ))
+
+        scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        memories_by_section[section] = [item[3] for item in scored[:limit_per_section]]
+
+    return memories_by_section
+
+
 def build_learning_trace(
     experiment_type: str,
     domain_rules: list[str],
-    relevant_feedback: list[dict],
+    relevant_feedback: list[dict] | dict[str, list[dict]],
+    critic_fixes: list[dict] | None = None,
+    critic_status: str | None = None,
+    critic_error: str | None = None,
 ) -> dict:
     """Small, UI-friendly summary proving what learning was applied."""
+    if isinstance(relevant_feedback, dict):
+        flattened = [
+            fb
+            for section_rows in relevant_feedback.values()
+            for fb in section_rows
+        ]
+    else:
+        flattened = relevant_feedback
+
+    # Only surface feedback that is genuinely relevant to this run.
+    # Low-similarity matches (old unrelated runs) would make the card misleading.
+    SIMILARITY_THRESHOLD = 0.15
+
     examples = []
-    for fb in relevant_feedback[:3]:
+    seen = set()
+    for fb in flattened:
+        if fb.get("similarity", 0.0) < SIMILARITY_THRESHOLD:
+            continue
+        key = (fb.get("section"), fb.get("summary"), fb.get("correction"))
+        if key in seen:
+            continue
+        seen.add(key)
         examples.append({
             "section": fb["section"],
             "category": fb.get("category"),
@@ -91,14 +186,35 @@ def build_learning_trace(
             "similarity": round(fb.get("similarity", 0.0), 2),
             "source_hypothesis": (fb.get("source_hypothesis") or "")[:140],
         })
+        if len(examples) >= 5:
+            break
+
+    by_section = {}
+    if isinstance(relevant_feedback, dict):
+        for section, rows in relevant_feedback.items():
+            relevant_rows = [fb for fb in rows if fb.get("similarity", 0.0) >= SIMILARITY_THRESHOLD]
+            if relevant_rows:
+                by_section[section] = [
+                    {
+                        "category": fb.get("category"),
+                        "summary": fb.get("summary") or fb.get("correction"),
+                        "similarity": round(fb.get("similarity", 0.0), 2),
+                    }
+                    for fb in relevant_rows[:2]
+                ]
 
     return {
         "experiment_type": experiment_type,
         "domain_rules_count": len(domain_rules),
         "domain_rules": domain_rules,
-        "relevant_feedback_count": len(relevant_feedback),
+        "relevant_feedback_count": len(examples),
         "relevant_feedback": examples,
-        "learning_applied": bool(domain_rules or relevant_feedback),
+        "section_memories": by_section,
+        "critic_fixes": critic_fixes or [],
+        "critic_fixes_count": len(critic_fixes or []),
+        "critic_status": critic_status,
+        "critic_error": critic_error,
+        "learning_applied": bool(domain_rules or examples or critic_fixes),
     }
 
 
@@ -117,6 +233,39 @@ def _feedback_to_dict(fb: Feedback, h: Hypothesis, similarity: float) -> dict:
         "source_hypothesis": h.raw_text,
         "source_experiment_type": h.experiment_type,
     }
+
+
+def _memory_text(fb: Feedback, h: Hypothesis) -> str:
+    annotations = fb.annotations or {}
+    changed_fields = annotations.get("changed_fields") or []
+    changes_text = " ".join(
+        f"{c.get('field')} {c.get('old_value')} {c.get('new_value')}"
+        for c in changed_fields
+    )
+    return " ".join([
+        h.raw_text or "",
+        h.experiment_type or "",
+        fb.section or "",
+        fb.original_content or "",
+        fb.correction or "",
+        str(annotations.get("category") or ""),
+        str(annotations.get("summary") or ""),
+        changes_text,
+    ])
+
+
+def _category_matches_section(category: str | None, section: str) -> bool:
+    if not category:
+        return False
+    category = category.lower()
+    return (
+        section in category
+        or (section == "protocol" and category in {"protocol_duration", "concentration", "control_condition"})
+        or (section == "materials" and category == "reagent_choice")
+        or (section == "budget" and category == "budget_estimate")
+        or (section == "timeline" and category == "timeline_assumption")
+        or (section == "validation" and category in {"validation_criteria", "statistical_method", "control_condition"})
+    )
 
 
 def _tokens(text: str) -> set[str]:

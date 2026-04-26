@@ -95,49 +95,6 @@ export default function SingleMode() {
         </section>
       )}
 
-      {/* Learning trace — proves prior feedback was used for this generation */}
-      {learningTrace?.learning_applied && (
-        <section>
-          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Learning applied</h2>
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <p className="font-medium">
-                {learningTrace.domain_rules_count} domain rule{learningTrace.domain_rules_count !== 1 ? 's' : ''} · {learningTrace.relevant_feedback_count} similar correction{learningTrace.relevant_feedback_count !== 1 ? 's' : ''}
-              </p>
-              {learningTrace.experiment_type && (
-                <span className="text-xs bg-white/70 border border-blue-100 px-2 py-0.5 rounded-full">
-                  {learningTrace.experiment_type}
-                </span>
-              )}
-            </div>
-
-            {learningTrace.domain_rules?.length > 0 && (
-              <ul className="space-y-1 text-blue-800">
-                {learningTrace.domain_rules.slice(0, 3).map((rule, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span>•</span>
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {learningTrace.relevant_feedback?.length > 0 && (
-              <div className="space-y-2">
-                {learningTrace.relevant_feedback.slice(0, 2).map((fb, i) => (
-                  <div key={i} className="rounded-lg bg-white/70 border border-blue-100 p-3">
-                    <p className="text-xs uppercase tracking-wide text-blue-500 font-semibold mb-1">
-                      {fb.section} · {fb.category || 'correction'} · similarity {fb.similarity}
-                    </p>
-                    <p className="text-blue-900">{fb.summary}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
       {/* Plan — appears from SSE when plan_done fires, before scoring finishes */}
       {(plan || finalResult?.plan) && (
         <section>
@@ -148,6 +105,77 @@ export default function SingleMode() {
             hypothesisText={hypothesis}
             experimentType={quality?.experiment_type || finalResult?.experiment_type}
           />
+        </section>
+      )}
+
+      {/* Learning trace — shown only after the generated plan exists */}
+      {(plan || finalResult?.plan) && learningTrace?.learning_applied && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">Improved from past experiments</h2>
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 space-y-4">
+
+            {/* Plain-English summary line */}
+            <p className="text-blue-800 leading-relaxed">
+              This plan was automatically improved using{' '}
+              {learningTrace.domain_rules_count > 0 && (
+                <><strong>{learningTrace.domain_rules_count} expert rule{learningTrace.domain_rules_count !== 1 ? 's' : ''}</strong> distilled from previous scientist reviews</>
+              )}
+              {learningTrace.domain_rules_count > 0 && learningTrace.relevant_feedback_count > 0 && ' and '}
+              {learningTrace.relevant_feedback_count > 0 && (
+                <><strong>{learningTrace.relevant_feedback_count} specific correction{learningTrace.relevant_feedback_count !== 1 ? 's' : ''}</strong> from similar past experiments</>
+              )}
+              {learningTrace.critic_fixes_count > 0 && (
+                <>. A final review caught and fixed <strong>{learningTrace.critic_fixes_count} repeated mistake{learningTrace.critic_fixes_count !== 1 ? 's' : ''}</strong> before you saw the plan</>
+              )}
+              .
+            </p>
+
+            {/* Expert rules — already plain English from synthesis agent */}
+            {learningTrace.domain_rules?.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-2">Standing rules for this experiment type</p>
+                <ul className="space-y-1.5">
+                  {learningTrace.domain_rules.slice(0, 3).map((rule, i) => (
+                    <li key={i} className="flex gap-2 text-blue-900">
+                      <span className="text-blue-400 mt-0.5">✓</span>
+                      <span>{rule}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Past corrections — show summary only, no technical metadata */}
+            {learningTrace.relevant_feedback?.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-2">Lessons from similar past experiments</p>
+                <ul className="space-y-1.5">
+                  {learningTrace.relevant_feedback.slice(0, 3).map((fb, i) => (
+                    <li key={i} className="flex gap-2 text-blue-900">
+                      <span className="text-blue-400 mt-0.5">✓</span>
+                      <span>{fb.summary}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Critic fixes — frame as "we caught a mistake", not internal jargon */}
+            {learningTrace.critic_fixes?.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-2">Mistakes caught and corrected before delivery</p>
+                <ul className="space-y-1.5">
+                  {learningTrace.critic_fixes.slice(0, 3).map((fix, i) => (
+                    <li key={i} className="flex gap-2 text-blue-900">
+                      <span className="text-amber-500 mt-0.5">⚠︎</span>
+                      <span>{fix.change}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+          </div>
         </section>
       )}
 

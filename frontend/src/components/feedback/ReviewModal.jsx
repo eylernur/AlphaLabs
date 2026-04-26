@@ -27,17 +27,18 @@ export default function ReviewModal({ plan, planId, experimentType, onClose, onS
     setTimeout(() => setToast(null), 3000)
   }
 
-  const handleSubmit = async ({ section, original_content, correction, rating }) => {
+  const handleSubmit = async ({ section, correction, rating }) => {
     setIsSubmitting(true)
     try {
-      // First patch the current plan. Then store the resulting structured
-      // before/after signal so future generations can learn from it.
+      // First patch the current plan. The backend returns the section content
+      // *before* the correction as `original_content` — use that verbatim so
+      // vague user references ("first paragraph") are anchored to actual JSON.
       const correctionResult = await applyCorrection(planId, section, correction)
       await submitFeedback({
         plan_id: planId,
         experiment_type: experimentType ?? 'other',
         section,
-        original_content,
+        original_content: correctionResult.original_content ?? '',
         correction,
         rating,
         annotations: correctionResult.annotations,

@@ -1,4 +1,5 @@
 import json
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -105,19 +106,60 @@ def _classify_correction(section: str, correction: str, changes: list[dict]) -> 
     return f"{section}_correction"
 
 
-def _summarize_change(section: str, correction: str, changes: list[dict]) -> str:
+def _step_name(field: str, before_data) -> str | None:
+    """
+    If the changed field path starts with a list index (e.g. "[0].duration"),
+    try to find a human-readable step name from the item at that index.
+    """
+    if not isinstance(before_data, list):
+        return None
+    m = re.match(r"\[(\d+)\]", field)
+    if not m:
+        return None
+    idx = int(m.group(1))
+    if idx >= len(before_data) or not isinstance(before_data[idx], dict):
+        return None
+    item = before_data[idx]
+    return item.get("title") or item.get("name") or item.get("phase") or None
+
+
+def _humanize_prop(prop: str) -> str:
+    """Turn a JSON field name like 'duration_days' into 'duration'."""
+    return prop.replace("_", " ").replace("days", "").strip()
+
+
+def _summarize_change(section: str, correction: str, changes: list[dict], before_data=None) -> str:
+    """
+    Produce a plain-English, context-independent sentence a scientist can read.
+
+    Example output:
+      "In a similar experiment, a scientist corrected the 'Electrode Fabrication'
+       step: duration changed from 3 hours to 2 hours."
+    """
     if not changes:
-        return f"{section}: {correction}"
+        return (
+            f"A scientist noted the following about the {section} section: {correction}"
+        )
 
     first = changes[0]
+    field = first.get("field", "")
     old_value = first.get("old_value")
     new_value = first.get("new_value")
+
     if old_value is not None and new_value is not None:
+        name = _step_name(field, before_data)
+        prop = _humanize_prop(field.split(".")[-1] if "." in field else field)
+        if name:
+            return (
+                f"In a similar experiment, a scientist corrected the '{name}' step: "
+                f"{prop} changed from {old_value!r} to {new_value!r}."
+            )
         return (
-            f"{section}: change {first['field']} from "
-            f"{old_value!r} to {new_value!r}."
+            f"In a similar experiment, a scientist corrected the {section} section: "
+            f"{prop} changed from {old_value!r} to {new_value!r}."
         )
-    return f"{section}: {correction}"
+
+    return f"A scientist corrected the {section} section in a similar experiment: {correction}"
 
 
 @router.post("/{plan_id}/apply-correction")
@@ -139,7 +181,7 @@ async def apply_correction(
     annotations = {
         "category": _classify_correction(body.section, body.correction, changes),
         "changed_fields": changes,
-        "summary": _summarize_change(body.section, body.correction, changes),
+        "summary": _summarize_change(body.section, body.correction, changes, before_data=current_data),
     }
 
     # Persist — flag_modified is required for SQLAlchemy to detect JSON column mutations
@@ -151,4 +193,7 @@ async def apply_correction(
         "section": body.section,
         "updated_data": updated_data,
         "annotations": annotations,
+        # Return the original content so the feedback POST can store it verbatim
+        # without the frontend needing to track section state separately.
+        "original_content": json.dumps(current_data, indent=2) if not isinstance(current_data, str) else current_data,
     }

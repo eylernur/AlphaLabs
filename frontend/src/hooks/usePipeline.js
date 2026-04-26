@@ -34,10 +34,10 @@ export function usePipeline() {
       if (event.status === 'qc_done' && event.data) {
         store.setQCResult(event.hypothesis_id, event.data)
       }
-      if (event.status === 'planning' && event.data) {
-        store.setLearningTrace(event.hypothesis_id, event.data)
-      }
       if (event.status === 'plan_done' && event.data) {
+        if (event.data.learning_trace) {
+          store.setLearningTrace(event.hypothesis_id, event.data.learning_trace)
+        }
         store.setPlanResult(event.hypothesis_id, event.data)
       }
 

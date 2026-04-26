@@ -1,48 +1,66 @@
 import ast
 import asyncio
 import json
-
-from openai import AsyncOpenAI
+import logging
+import os
 
 from app.config import settings
 
-client = AsyncOpenAI(
-    api_key=settings.gemini_api_key,
-    base_url=settings.llm_base_url,
-)
+logger = logging.getLogger(__name__)
+
+# Expose API keys as env vars so LiteLLM can pick them up automatically.
+# LiteLLM reads GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY etc. from env.
+if settings.gemini_api_key:
+    os.environ.setdefault("GEMINI_API_KEY", settings.gemini_api_key)
+if settings.anthropic_api_key:
+    os.environ.setdefault("ANTHROPIC_API_KEY", settings.anthropic_api_key)
+
+
+def _is_gemini(model: str) -> bool:
+    return model.startswith("gemini/") or "gemini" in model.lower()
+
+
+def _is_anthropic(model: str) -> bool:
+    return model.startswith("anthropic/") or "claude" in model.lower()
 
 
 class AsyncBaseAgent:
-    model: str = "gemini-2.5-flash"
+    model: str = settings.llm_model
     max_tokens: int = 4096
     max_retries: int = 2
-    # JSON mode is on by default — every agent in this app returns JSON.
+    # JSON mode: instruct the model to return a JSON object.
     json_mode: bool = True
-    # Disable Gemini 2.5 Flash thinking by default — thinking tokens silently
-    # eat into max_tokens on the OpenAI-compatible endpoint and cause
-    # mid-response truncation. Override per-agent if reasoning is desired.
+    # reasoning_effort: Gemini 2.5 thinking budget ("none"/"low"/"medium"/"high").
+    # Ignored for non-Gemini models.
     reasoning_effort: str | None = "none"
+    # temperature: 0 = fully deterministic, 1.0 = creative. Default is moderate.
+    # Set to 0 in agents that must produce consistent/reproducible outputs (planner).
+    temperature: float = 0.4
 
     async def call(self, system: str, user: str) -> str:
+        from litellm import acompletion
+
         kwargs: dict = {
             "model": self.model,
             "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
+
         if self.json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        if self.reasoning_effort is not None:
-            # Gemini's OpenAI-compat endpoint accepts the standard OpenAI
-            # `reasoning_effort` parameter ("none" | "low" | "medium" | "high").
+
+        # reasoning_effort is Gemini-specific — don't send it to Claude/OpenAI.
+        if self.reasoning_effort is not None and _is_gemini(self.model):
             kwargs["reasoning_effort"] = self.reasoning_effort
 
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
-                response = await client.chat.completions.create(**kwargs)
+                response = await acompletion(**kwargs)
                 choice = response.choices[0]
                 content = choice.message.content or ""
                 finish_reason = getattr(choice, "finish_reason", None)
@@ -50,7 +68,7 @@ class AsyncBaseAgent:
                     raise ValueError(
                         f"Model response truncated (finish_reason=length). "
                         f"Increase max_tokens (current: {self.max_tokens}). "
-                        f"Partial content: {content[:300]}"
+                        f"Partial: {content[:300]}"
                     )
                 if not content.strip():
                     raise ValueError(
@@ -63,13 +81,12 @@ class AsyncBaseAgent:
                     await asyncio.sleep(2 ** attempt)
                 else:
                     raise
-        # Unreachable, but satisfies type checker
         raise last_error  # type: ignore[misc]
 
     def parse_json(self, raw: str) -> dict | list:
         cleaned = raw.strip()
 
-        # Strip markdown fences (```json ... ``` or ``` ... ```) — defense in depth
+        # Strip markdown fences
         if cleaned.startswith("```"):
             lines = cleaned.split("\n")
             lines = lines[1:]
@@ -83,7 +100,7 @@ class AsyncBaseAgent:
         except json.JSONDecodeError:
             pass
 
-        # 2. Extract the outermost JSON object or array (handles leading/trailing prose)
+        # 2. Extract outermost JSON object or array
         for start_ch, end_ch in [('{', '}'), ('[', ']')]:
             start = cleaned.find(start_ch)
             end = cleaned.rfind(end_ch)
@@ -93,7 +110,7 @@ class AsyncBaseAgent:
                 except json.JSONDecodeError:
                     pass
 
-        # 3. Python literal eval — handles single-quoted dicts the model sometimes emits
+        # 3. Python literal eval for single-quoted dicts
         try:
             result = ast.literal_eval(cleaned)
             if isinstance(result, (dict, list)):

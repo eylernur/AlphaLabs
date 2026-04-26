@@ -39,7 +39,6 @@ export default function SectionAnnotator({ section, plan, onSubmit, isSubmitting
     if (!correction.trim()) return
     onSubmit({
       section,
-      original_content: originalContent,
       correction: correction.trim(),
       rating,
     })

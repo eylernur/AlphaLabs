@@ -12,15 +12,22 @@ class LiteratureQCAgent(AsyncBaseAgent):
         domain = parsed.get("domain", "")
         threshold = parsed.get("measurable_threshold", "")
 
-        # Build targeted search queries for challenge-listed sources
+        # All queries fire in parallel — total wait ≈ slowest single query.
+        # Covers the five primary protocol repositories + PubMed novelty signals.
         queries = [
-            f"{intervention} {outcome} protocol",
+            # Five core protocol repositories
             f"{intervention} {outcome} site:protocols.io",
             f"{intervention} {outcome} site:bio-protocol.org",
-            f"{intervention} {outcome} {domain} PubMed",
+            f"{intervention} {outcome} site:nature.com/nprot",
+            f"{intervention} {outcome} site:jove.com",
+            f"{intervention} {outcome} site:openwetware.org",
+            # Broader novelty / prior-art sweep
+            f"{intervention} {outcome} {domain} published protocol method",
+            f"{intervention} {outcome} {domain} PubMed novelty",
+            f"{intervention} {domain} existing approach comparison alternative",
         ]
 
-        search_results = await search_and_summarize(queries, max_per_query=3)
+        search_results = await search_and_summarize(queries, max_per_query=5)
 
         user = USER_TEMPLATE.format(
             hypothesis=hypothesis_text,
