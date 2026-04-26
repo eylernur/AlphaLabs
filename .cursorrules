@@ -1,0 +1,14 @@
+You are building the "AI Scientist" project — an AI-powered tool that takes scientific hypotheses and generates complete experiment plans.
+
+Tech stack:
+- Backend: Python 3.11, FastAPI, SQLAlchemy 2.0 async, Pydantic v2, Anthropic SDK
+- Frontend: React 18, Vite 5, Tailwind CSS 3, Zustand, React Router v6
+- Database: SQLite (dev) / PostgreSQL (prod)
+- Streaming: Server-Sent Events via sse-starlette
+
+Rules:
+- Read the spec file referenced in my prompt COMPLETELY before writing any code.
+- Create all files at the exact paths specified in the spec.
+- Use async/await everywhere on the backend — no synchronous database calls.
+- Do not invent features not in the spec. Build exactly what is specified.
+- After creating files, list what you created so I can verify.
