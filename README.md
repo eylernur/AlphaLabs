@@ -1,6 +1,6 @@
 # AI Scientist
 
-**From hypothesis to runnable experiment plan — powered by Gemini 2.5 Flash.**
+**From hypothesis to runnable experiment plan — powered by Claude & LiteLLM.**
 
 An AI tool that takes a scientific hypothesis and generates a complete, operationally realistic experiment plan: protocol, materials with real catalog numbers, budget, timeline, and validation criteria. Built for Principal Investigators managing multiple hypotheses under budget constraints.
 
@@ -19,7 +19,7 @@ An AI tool that takes a scientific hypothesis and generates a complete, operatio
 git clone https://github.com/YOUR_TEAM/ai-scientist.git
 cd ai-scientist
 cp .env.example .env
-# Edit .env — set GEMINI_API_KEY and TAVILY_API_KEY
+# Edit .env — set your LLM API key (ANTHROPIC_API_KEY or GEMINI_API_KEY) and TAVILY_API_KEY
 
 # 2. Run
 docker compose up --build
@@ -35,7 +35,7 @@ docker compose up --build
 cd backend
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp ../.env.example .env   # edit with your API keys
+cp ../.env.example .env   # edit with your API keys (see backend/README.md)
 # SQLite is the default for local dev — no PostgreSQL needed
 uvicorn app.main:app --reload --port 8000
 ```
@@ -53,23 +53,23 @@ npm run dev
 ```
 User Input (1–10 hypotheses)
          │
-    Hypothesis Parser (Gemini 2.5 Flash)   ← validates quality, scores 0–1
+    Hypothesis Parser (LLM)            ← validates quality, scores 0–1
          │
    ┌─────┴──────────────────────────────┐
    │    per hypothesis, run in parallel  │
    │                                     │
-   │  Literature QC (Gemini 2.5 Flash)   │  ← Tavily search: protocols.io,
+   │  Literature QC (LLM)                │  ← Tavily search: protocols.io,
    │       │                             │    Bio-protocol, PubMed
-   │  Experiment Planner                 │  ← Tavily: real protocols +
-   │  (Gemini 2.5 Flash)                 │    supplier catalog numbers
+   │  Experiment Planner (LLM)           │  ← Tavily: real protocols +
+   │                                     │    supplier catalog numbers
    │                                     │    + domain rules from feedback
    └─────┬──────────────────────────────┘
          │
-    Scorer + Ranker (Gemini 2.5 Flash)       ← comparative 4-axis scoring
+    Scorer + Ranker (LLM)               ← comparative 4-axis scoring
          │
-    PI Dashboard                             ← budget filter, select N, recommend
+    PI Dashboard                        ← budget filter, select N, recommend
          │
-    Scientist Review ──► Feedback Store ──► Rule Synthesis (Gemini 2.5 Flash)
+    Scientist Review ──► Feedback Store ──► Rule Synthesis (LLM)
          │                                           │
          └───────────────────────────────────────────┘
                          learning loop
@@ -82,7 +82,7 @@ User Input (1–10 hypotheses)
 | Frontend | React 18, Vite 5, Tailwind CSS 3, Zustand 5 |
 | Backend | Python 3.11, FastAPI, SQLAlchemy 2.0 (async) |
 | Database | PostgreSQL 16 (prod) / SQLite (dev) |
-| AI | Gemini 2.5 Flash via OpenAI-compatible endpoint |
+| AI | Claude (Anthropic) or Gemini (Google) via [LiteLLM](https://github.com/BerriAI/litellm) |
 | Search | Tavily API (protocols.io, Bio-protocol, PubMed) |
 | Streaming | Server-Sent Events (sse-starlette) |
 | Deployment | Docker Compose, nginx |
@@ -107,7 +107,7 @@ A paper-based electrochemical biosensor functionalized with anti-CRP antibodies 
 
 **Backend → Railway / Render / Fly.io:**
 1. Connect GitHub repo, set root directory to `backend/`
-2. Set env vars: `GEMINI_API_KEY`, `TAVILY_API_KEY`, `DATABASE_URL` (use platform's managed PostgreSQL)
+2. Set env vars: `LLM_MODEL`, `ANTHROPIC_API_KEY` (or `GEMINI_API_KEY`), `TAVILY_API_KEY`, `DATABASE_URL` (use platform's managed PostgreSQL)
 3. Start command: `gunicorn app.main:app -w 2 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:$PORT --timeout 300`
 
 **Frontend → Vercel / Netlify:**
